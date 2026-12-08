@@ -116,29 +116,54 @@ def buscar_ofertas():
         pagina += 1
         time.sleep(1)
 
-    unicos = {}
-    for produto in ofertas:
-        unicos[str(produto["itemId"])] = produto
+    return ofertas
 
-    return list(unicos.values())
+def pontuacao(produto):
+    avaliacao = numero(produto.get("ratingStar"))
+    desconto = numero(produto.get("priceDiscountRate"))
+    comissao = numero(produto.get("commissionRate"))
+    vendas = numero(produto.get("sales"))
 
-if __name__ == "__main__":
-    print("Iniciando seleção de ofertas...")
-
-    ofertas = buscar_ofertas()
-
-    ofertas.sort(
-        key=lambda p: (
-            numero(p.get("commissionRate")),
-            numero(p.get("ratingStar")),
-            numero(p.get("sales"))
-        ),
-        reverse=True
+    return (
+        avaliacao * 10
+        + min(desconto, 70) * 0.4
+        + min(comissao, 1) * 20
+        + min(vendas, 1000) * 0.005
     )
 
-    ofertas = ofertas[:30]
+def selecionar_ofertas(produtos):
+    produtos.sort(key=pontuacao, reverse=True)
+
+    selecionadas = []
+    ids = set()
+    lojas = {}
+
+    for produto in produtos:
+        item_id = str(produto.get("itemId"))
+        loja = produto.get("shopName", "Loja desconhecida")
+
+        if item_id in ids:
+            continue
+
+        if lojas.get(loja, 0) >= 3:
+            continue
+
+        selecionadas.append(produto)
+        ids.add(item_id)
+        lojas[loja] = lojas.get(loja, 0) + 1
+
+        if len(selecionadas) >= 30:
+            break
+
+    return selecionadas
+
+if __name__ == "__main__":
+    print("Buscando e analisando ofertas...")
+
+    produtos = buscar_ofertas()
+    ofertas = selecionar_ofertas(produtos)
 
     with open("ofertas.json", "w", encoding="utf-8") as arquivo:
         json.dump(ofertas, arquivo, ensure_ascii=False, indent=2)
 
-    print(f"Seleção concluída! {len(ofertas)} ofertas salvas.")
+    print(f"Análise concluída! {len(ofertas)} ofertas variadas salvas.")
