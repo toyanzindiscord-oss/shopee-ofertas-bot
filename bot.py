@@ -5,19 +5,15 @@ import time
 import hashlib
 import urllib.request
 import urllib.error
+from urllib.parse import urlparse
 
 API_URL = "https://open-api.affiliate.shopee.com.br/graphql"
-
 APP_ID = os.environ["SHOPEE_APP_ID"]
 SECRET = os.environ["SHOPEE_APP_SECRET"]
 
 QUERY = """
 query ProductOffers($page: Int!, $limit: Int!) {
-  productOfferV2(
-    listType: 0,
-    page: $page,
-    limit: $limit
-  ) {
+  productOfferV2(listType: 0, page: $page, limit: $limit) {
     nodes {
       itemId
       productName
@@ -40,22 +36,34 @@ query ProductOffers($page: Int!, $limit: Int!) {
 }
 """
 
+def numero(valor):
+    try:
+        return float(valor or 0)
+    except (ValueError, TypeError):
+        return 0.0
+
+def link_valido(link):
+    try:
+        url = urlparse(link or "")
+        return url.scheme == "https" and bool(url.netloc)
+    except Exception:
+        return False
+
 def buscar_ofertas():
+    ofertas = []
     pagina = 1
-    produtos_encontrados = []
 
     while True:
         timestamp = str(int(time.time()))
 
         payload = {
             "query": QUERY,
-            "variables": {
-                "page": pagina,
-                "limit": 10
-            }
+            "variables": {"page": pagina, "limit": 10}
         }
 
-        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        body = json.dumps(
+            payload, separators=(",", ":"), ensure_ascii=False
+        )
 
         assinatura = hashlib.sha256(
             (APP_ID + timestamp + body + SECRET).encode("utf-8")
@@ -65,8 +73,7 @@ def buscar_ofertas():
             "Content-Type": "application/json",
             "Authorization": (
                 f"SHA256 Credential={APP_ID}, "
-                f"Timestamp={timestamp}, "
-                f"Signature={assinatura}"
+                f"Timestamp={timestamp}, Signature={assinatura}"
             )
         }
 
@@ -91,24 +98,47 @@ def buscar_ofertas():
         dados = resultado.get("data", {}).get("productOfferV2", {})
         produtos = dados.get("nodes", [])
 
-        produtos_encontrados.extend(produtos)
+        for produto in produtos:
+            if (
+                numero(produto.get("ratingStar")) >= 4.5
+                and numero(produto.get("sales")) > 0
+                and numero(produto.get("priceDiscountRate")) > 0
+                and numero(produto.get("commissionRate")) > 0
+                and link_valido(produto.get("offerLink"))
+            ):
+                ofertas.append(produto)
 
-        print(f"Página {pagina}: {len(produtos)} produtos encontrados.")
+        print(f"Página {pagina}: {len(produtos)} analisados.")
 
         if not dados.get("pageInfo", {}).get("hasNextPage"):
             break
 
         pagina += 1
+        time.sleep(1)
 
-    return produtos_encontrados
+    unicos = {}
+    for produto in ofertas:
+        unicos[str(produto["itemId"])] = produto
 
+    return list(unicos.values())
 
 if __name__ == "__main__":
-    print("Iniciando teste da API Shopee...")
+    print("Iniciando seleção de ofertas...")
 
-    produtos = buscar_ofertas()
+    ofertas = buscar_ofertas()
+
+    ofertas.sort(
+        key=lambda p: (
+            numero(p.get("commissionRate")),
+            numero(p.get("ratingStar")),
+            numero(p.get("sales"))
+        ),
+        reverse=True
+    )
+
+    ofertas = ofertas[:30]
 
     with open("ofertas.json", "w", encoding="utf-8") as arquivo:
-        json.dump(produtos, arquivo, ensure_ascii=False, indent=2)
+        json.dump(ofertas, arquivo, ensure_ascii=False, indent=2)
 
-    print(f"Teste concluído! {len(produtos)} produtos encontrados.")
+    print(f"Seleção concluída! {len(ofertas)} ofertas salvas.")
