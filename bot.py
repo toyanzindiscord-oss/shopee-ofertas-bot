@@ -131,29 +131,72 @@ def pontuacao(produto):
         + min(vendas, 1000) * 0.005
     )
 
+def identificar_categoria(nome):
+    nome = nome.lower()
+
+    categorias = {
+        "beleza": ["creme", "perfume", "progressiva", "shampoo", "clareador", "maquiagem"],
+        "roupas": ["camiseta", "calça", "short", "regata", "blusa", "vestido"],
+        "acessorios": ["óculos", "relogio", "bolsa", "meias", "chinelo"],
+        "cozinha": ["air fryer", "faca", "cozedor", "panela", "filtro", "coador"],
+        "tecnologia": ["fone", "celular", "video game", "carregador", "led"],
+        "ferramentas": ["chave", "catraca", "ferramenta", "furadeira"],
+        "fitness": ["creatina", "halter", "academia", "suplemento"],
+        "casa": ["suporte", "organizador", "limpeza", "escova"]
+    }
+
+    for categoria, palavras in categorias.items():
+        if any(palavra in nome for palavra in palavras):
+            return categoria
+
+    return "outros"
+
 def selecionar_ofertas(produtos):
     produtos.sort(key=pontuacao, reverse=True)
 
     selecionadas = []
     ids = set()
     lojas = {}
+    categorias = {}
 
+    # Primeira rodada: até 2 produtos por categoria e 3 por loja
     for produto in produtos:
         item_id = str(produto.get("itemId"))
         loja = produto.get("shopName", "Loja desconhecida")
+        categoria = identificar_categoria(produto.get("productName", ""))
 
         if item_id in ids:
             continue
-
         if lojas.get(loja, 0) >= 3:
+            continue
+        if categorias.get(categoria, 0) >= 2:
             continue
 
         selecionadas.append(produto)
         ids.add(item_id)
         lojas[loja] = lojas.get(loja, 0) + 1
+        categorias[categoria] = categorias.get(categoria, 0) + 1
 
         if len(selecionadas) >= 30:
             break
+
+    # Segunda rodada: completa até 30 se faltarem produtos
+    if len(selecionadas) < 30:
+        for produto in produtos:
+            item_id = str(produto.get("itemId"))
+            loja = produto.get("shopName", "Loja desconhecida")
+
+            if item_id in ids:
+                continue
+            if lojas.get(loja, 0) >= 3:
+                continue
+
+            selecionadas.append(produto)
+            ids.add(item_id)
+            lojas[loja] = lojas.get(loja, 0) + 1
+
+            if len(selecionadas) >= 30:
+                break
 
     return selecionadas
 
