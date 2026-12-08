@@ -3,6 +3,8 @@ import os
 import json
 import time
 import hashlib
+import re
+import unicodedata
 import urllib.request
 import urllib.error
 from urllib.parse import urlparse
@@ -48,6 +50,15 @@ def link_valido(link):
         return url.scheme == "https" and bool(url.netloc)
     except Exception:
         return False
+
+def normalizar(texto):
+    texto = unicodedata.normalize("NFD", str(texto).lower())
+    texto = "".join(
+        caractere for caractere in texto
+        if unicodedata.category(caractere) != "Mn"
+    )
+    texto = re.sub(r"[^a-z0-9]+", " ", texto)
+    return texto.strip()
 
 def buscar_ofertas():
     ofertas = []
@@ -132,24 +143,105 @@ def pontuacao(produto):
     )
 
 def identificar_categoria(nome):
-    nome = nome.lower()
+    nome = normalizar(nome)
 
     categorias = {
-        "beleza": ["creme", "perfume", "progressiva", "shampoo", "clareador", "maquiagem"],
-        "roupas": ["camiseta", "calça", "short", "regata", "blusa", "vestido"],
-        "acessorios": ["óculos", "relogio", "bolsa", "meias", "chinelo"],
-        "cozinha": ["air fryer", "faca", "cozedor", "panela", "filtro", "coador"],
-        "tecnologia": ["fone", "celular", "video game", "carregador", "led"],
-        "ferramentas": ["chave", "catraca", "ferramenta", "furadeira"],
-        "fitness": ["creatina", "halter", "academia", "suplemento"],
-        "casa": ["suporte", "organizador", "limpeza", "escova"]
+        "beleza": [
+            "creme", "perfume", "progressiva", "shampoo",
+            "clareador", "maquiagem", "serum", "hidratante",
+            "protetor solar", "cabelo", "skincare"
+        ],
+        "roupas": [
+            "camiseta", "calca", "short", "regata",
+            "blusa", "vestido", "bermuda", "moletom",
+            "jaqueta", "roupa"
+        ],
+        "calcados": [
+            "chinelo", "tenis", "sandalia", "sapato",
+            "bota", "sapatilha"
+        ],
+        "acessorios": [
+            "oculos", "relogio", "bolsa", "meias",
+            "carteira", "bone", "mochila", "colar"
+        ],
+        "cozinha": [
+            "air fryer", "faca", "cozedor", "panela",
+            "filtro", "coador", "garrafa", "frigideira",
+            "liquidificador"
+        ],
+        "tecnologia": [
+            "fone", "celular", "video game", "carregador",
+            "led", "teclado", "mouse", "monitor",
+            "headset", "smartwatch"
+        ],
+        "ferramentas": [
+            "chave", "catraca", "ferramenta",
+            "furadeira", "parafusadeira", "alicate",
+            "soquete"
+        ],
+        "fitness": [
+            "creatina", "halter", "academia",
+            "suplemento", "whey", "proteina",
+            "musculacao", "luva de treino"
+        ],
+        "casa": [
+            "suporte", "organizador", "limpeza",
+            "escova", "decoracao", "almofada",
+            "luminaria", "tapete"
+        ]
     }
 
     for categoria, palavras in categorias.items():
-        if any(palavra in nome for palavra in palavras):
-            return categoria
+        for palavra in palavras:
+            if palavra in nome:
+                return categoria
 
     return "outros"
+
+def palavras_importantes(nome):
+    ignorar = {
+        "de", "da", "do", "das", "dos", "com", "para",
+        "por", "em", "e", "a", "o", "as", "os",
+        "kit", "novo", "original", "promocao",
+        "oferta", "premium", "unissex"
+    }
+
+    palavras = normalizar(nome).split()
+
+    return {
+        palavra for palavra in palavras
+        if palavra not in ignorar and len(palavra) > 2
+    }
+
+def produtos_parecidos(produto, selecionadas):
+    nome = produto.get("productName", "")
+    categoria = identificar_categoria(nome)
+    palavras = palavras_importantes(nome)
+
+    if not palavras:
+        return False
+
+    for escolhido in selecionadas:
+        nome_escolhido = escolhido.get("productName", "")
+        categoria_escolhida = identificar_categoria(nome_escolhido)
+
+        if categoria != categoria_escolhida:
+            continue
+
+        palavras_escolhidas = palavras_importantes(nome_escolhido)
+
+        if not palavras_escolhidas:
+            continue
+
+        intersecao = palavras & palavras_escolhidas
+        uniao = palavras | palavras_escolhidas
+
+        semelhanca = len(intersecao) / len(uniao)
+
+        if semelhanca >= 0.55:
+            return True
+
+    return False
 
 def selecionar_ofertas(produtos):
     produtos.sort(key=pontuacao, reverse=True)
@@ -159,17 +251,24 @@ def selecionar_ofertas(produtos):
     lojas = {}
     categorias = {}
 
-    # Primeira rodada: até 2 produtos por categoria e 3 por loja
+    # Primeira rodada: variedade de categorias e produtos
     for produto in produtos:
         item_id = str(produto.get("itemId"))
         loja = produto.get("shopName", "Loja desconhecida")
-        categoria = identificar_categoria(produto.get("productName", ""))
+        categoria = identificar_categoria(
+            produto.get("productName", "")
+        )
 
         if item_id in ids:
             continue
+
         if lojas.get(loja, 0) >= 3:
             continue
-        if categorias.get(categoria, 0) >= 2:
+
+        if categorias.get(categoria, 0) >= 3:
+            continue
+
+        if produtos_parecidos(produto, selecionadas):
             continue
 
         selecionadas.append(produto)
@@ -180,7 +279,7 @@ def selecionar_ofertas(produtos):
         if len(selecionadas) >= 30:
             break
 
-    # Segunda rodada: completa até 30 se faltarem produtos
+    # Segunda rodada: relaxa a semelhança para completar 30
     if len(selecionadas) < 30:
         for produto in produtos:
             item_id = str(produto.get("itemId"))
@@ -188,6 +287,29 @@ def selecionar_ofertas(produtos):
 
             if item_id in ids:
                 continue
+
+            if lojas.get(loja, 0) >= 3:
+                continue
+
+            if produtos_parecidos(produto, selecionadas):
+                continue
+
+            selecionadas.append(produto)
+            ids.add(item_id)
+            lojas[loja] = lojas.get(loja, 0) + 1
+
+            if len(selecionadas) >= 30:
+                break
+
+    # Última rodada: completa se ainda faltarem ofertas
+    if len(selecionadas) < 30:
+        for produto in produtos:
+            item_id = str(produto.get("itemId"))
+            loja = produto.get("shopName", "Loja desconhecida")
+
+            if item_id in ids:
+                continue
+
             if lojas.get(loja, 0) >= 3:
                 continue
 
