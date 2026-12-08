@@ -24,3 +24,10 @@ jobs:
           SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
           SHOPEE_APP_SECRET: ${{ secrets.SHOPEE_APP_SECRET }}
         run: python bot.py
+
+      - name: Salvar ofertas
+        uses: actions/upload-artifact@v4
+        with:
+          name: ofertas
+          path: ofertas.json
+          if-no-files-found: error
