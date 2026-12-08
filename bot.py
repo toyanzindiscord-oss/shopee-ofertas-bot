@@ -54,8 +54,8 @@ def link_valido(link):
 def normalizar(texto):
     texto = unicodedata.normalize("NFD", str(texto).lower())
     texto = "".join(
-        caractere for caractere in texto
-        if unicodedata.category(caractere) != "Mn"
+        c for c in texto
+        if unicodedata.category(c) != "Mn"
     )
     texto = re.sub(r"[^a-z0-9]+", " ", texto)
     return texto.strip()
@@ -203,7 +203,8 @@ def palavras_importantes(nome):
         "de", "da", "do", "das", "dos", "com", "para",
         "por", "em", "e", "a", "o", "as", "os",
         "kit", "novo", "original", "promocao",
-        "oferta", "premium", "unissex"
+        "oferta", "premium", "unissex", "masculino",
+        "feminino", "adulto", "confortavel"
     }
 
     palavras = normalizar(nome).split()
@@ -238,23 +239,26 @@ def produtos_parecidos(produto, selecionadas):
 
         semelhanca = len(intersecao) / len(uniao)
 
-        if semelhanca >= 0.55:
+        if semelhanca >= 0.40:
             return True
 
     return False
 
 def selecionar_ofertas(produtos):
-    produtos.sort(key=pontuacao, reverse=True)
+    produtos = sorted(
+        produtos,
+        key=pontuacao,
+        reverse=True
+    )
 
     selecionadas = []
     ids = set()
     lojas = {}
     categorias = {}
 
-    # Primeira rodada: variedade de categorias e produtos
     for produto in produtos:
         item_id = str(produto.get("itemId"))
-        loja = produto.get("shopName", "Loja desconhecida")
+        loja = produto.get("shopName") or "Loja desconhecida"
         categoria = identificar_categoria(
             produto.get("productName", "")
         )
@@ -262,63 +266,26 @@ def selecionar_ofertas(produtos):
         if item_id in ids:
             continue
 
-        if lojas.get(loja, 0) >= 3:
+        # Máximo de 2 produtos por loja
+        if lojas.get(loja, 0) >= 2:
             continue
 
-        if categorias.get(categoria, 0) >= 3:
+        # Máximo de 2 produtos por categoria
+        if categorias.get(categoria, 0) >= 2:
             continue
 
+        # Evita produtos muito semelhantes
         if produtos_parecidos(produto, selecionadas):
             continue
 
         selecionadas.append(produto)
         ids.add(item_id)
+
         lojas[loja] = lojas.get(loja, 0) + 1
         categorias[categoria] = categorias.get(categoria, 0) + 1
 
-        if len(selecionadas) >= 30:
-            break
-
-    # Segunda rodada: relaxa a semelhança para completar 30
-    if len(selecionadas) < 30:
-        for produto in produtos:
-            item_id = str(produto.get("itemId"))
-            loja = produto.get("shopName", "Loja desconhecida")
-
-            if item_id in ids:
-                continue
-
-            if lojas.get(loja, 0) >= 3:
-                continue
-
-            if produtos_parecidos(produto, selecionadas):
-                continue
-
-            selecionadas.append(produto)
-            ids.add(item_id)
-            lojas[loja] = lojas.get(loja, 0) + 1
-
-            if len(selecionadas) >= 30:
-                break
-
-    # Última rodada: completa se ainda faltarem ofertas
-    if len(selecionadas) < 30:
-        for produto in produtos:
-            item_id = str(produto.get("itemId"))
-            loja = produto.get("shopName", "Loja desconhecida")
-
-            if item_id in ids:
-                continue
-
-            if lojas.get(loja, 0) >= 3:
-                continue
-
-            selecionadas.append(produto)
-            ids.add(item_id)
-            lojas[loja] = lojas.get(loja, 0) + 1
-
-            if len(selecionadas) >= 30:
-                break
+    print(f"Categorias selecionadas: {categorias}")
+    print(f"Lojas selecionadas: {len(lojas)}")
 
     return selecionadas
 
@@ -331,4 +298,7 @@ if __name__ == "__main__":
     with open("ofertas.json", "w", encoding="utf-8") as arquivo:
         json.dump(ofertas, arquivo, ensure_ascii=False, indent=2)
 
-    print(f"Análise concluída! {len(ofertas)} ofertas variadas salvas.")
+    print(
+        f"Análise concluída! "
+        f"{len(ofertas)} ofertas variadas salvas."
+    )
