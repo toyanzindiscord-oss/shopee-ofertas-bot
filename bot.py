@@ -14,10 +14,7 @@ APP_ID = os.environ["SHOPEE_APP_ID"]
 SECRET = os.environ["SHOPEE_APP_SECRET"]
 
 LIMITE_ANALISE = 1000
-META_PRIORITARIAS = 50
-LIMITE_TOTAL = 100
-LIMITE_POR_LOJA = 2
-LIMITE_POR_CATEGORIA_PRIORITARIA = 20
+META_OFERTAS = 30  # Meta desejada, não é limite máximo.
 
 QUERY = """
 query ProductOffers($page: Int!, $limit: Int!) {
@@ -70,6 +67,13 @@ def normalizar(texto):
     return texto.strip()
 
 
+def contem_termo(nome, termo):
+    return re.search(
+        r"\b" + re.escape(termo) + r"\b",
+        nome
+    ) is not None
+
+
 def buscar_ofertas():
     ofertas = []
     total_analisado = 0
@@ -84,7 +88,9 @@ def buscar_ofertas():
         }
 
         body = json.dumps(
-            payload, separators=(",", ":"), ensure_ascii=False
+            payload,
+            separators=(",", ":"),
+            ensure_ascii=False
         )
 
         assinatura = hashlib.sha256(
@@ -108,10 +114,13 @@ def buscar_ofertas():
 
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                resultado = json.loads(response.read().decode("utf-8"))
+                resultado = json.loads(
+                    response.read().decode("utf-8")
+                )
         except urllib.error.HTTPError as erro:
             raise RuntimeError(
-                f"Erro HTTP {erro.code}: {erro.read().decode('utf-8')}"
+                f"Erro HTTP {erro.code}: "
+                f"{erro.read().decode('utf-8')}"
             )
 
         if resultado.get("errors"):
@@ -168,134 +177,135 @@ def pontuacao(produto):
     )
 
 
-def categoria_prioritaria(nome):
+def categoria_produto(nome):
     nome = normalizar(nome)
+
+    # Produtos que não queremos, mesmo que tenham alguma
+    # palavra parecida com uma categoria permitida.
+    proibidos = [
+        "creatina", "suplemento", "whey", "proteina em po",
+        "pre treino", "hipercalorico",
+        "shampoo", "condicionador", "hidratante",
+        "creme", "perfume", "maquiagem", "batom",
+        "base facial", "esmalte", "cosmetico",
+        "skincare", "protetor solar", "sabonete",
+        "camiseta", "calca", "bermuda", "vestido",
+        "moletom", "jaqueta", "roupa",
+        "chinelo", "sandalia", "tenis", "sapato",
+        "bota", "meia", "bolsa", "colar"
+    ]
+
+    if any(contem_termo(nome, termo) for termo in proibidos):
+        return None
 
     categorias = {
         "pecas_pc": [
             "memoria ram", "placa de video", "placa mae",
-            "placa mae", "processador", "ssd", "nvme",
-            "hd interno", "fonte atx", "gabinete gamer",
-            "cooler processador", "water cooler"
+            "processador", "cpu", "ssd", "nvme",
+            "hd interno", "hd externo", "fonte atx",
+            "gabinete gamer", "cooler processador",
+            "water cooler", "memoria ddr4", "memoria ddr5",
+            "placa de captura"
         ],
 
         "acessorios_pc": [
             "mouse", "teclado", "mousepad", "webcam",
-            "headset", "microfone gamer", "hub usb",
+            "headset", "microfone", "hub usb",
             "suporte monitor", "cabo hdmi",
-            "adaptador bluetooth", "caixa de som",
-            "cooler fan", "ventoinha pc"
+            "adaptador bluetooth", "cooler fan",
+            "ventoinha pc", "placa de som usb",
+            "adaptador usb", "leitor de cartao",
+            "suporte notebook"
         ],
 
         "acessorios_celular": [
             "carregador celular", "carregador rapido",
-            "cabo usb", "cabo tipo c", "cabo iphone",
+            "carregador sem fio", "cabo usb",
+            "cabo tipo c", "cabo iphone",
             "pelicula celular", "capinha celular",
             "capa celular", "suporte celular",
             "power bank", "bateria externa",
             "fonte celular", "adaptador celular",
-            "lente celular"
+            "lente celular", "carregador portatil",
+            "suporte para celular"
+        ],
+
+        "eletronicos": [
+            "smart tv", "televisao", "televisor",
+            "tv", "monitor", "camera digital",
+            "camera de seguranca", "camera wifi",
+            "projetor", "videogame", "console",
+            "playstation", "xbox", "nintendo switch",
+            "controle gamer", "controle videogame",
+            "smartwatch", "smart watch", "smartband",
+            "roteador", "modem", "repetidor wifi",
+            "impressora", "scanner", "nobreak",
+            "estabilizador", "soundbar",
+            "caixa de som", "alto falante",
+            "tablet", "smartphone", "celular",
+            "drone", "gps", "radio comunicador",
+            "fechadura digital", "campainha inteligente",
+            "lampada inteligente", "tomada inteligente",
+            "interruptor inteligente"
         ],
 
         "eletrodomesticos": [
             "air fryer", "fritadeira eletrica",
             "liquidificador", "ventilador",
             "cafeteira", "chaleira eletrica",
-            "sanduicheira", "microondas",
-            "micro ondas", "aspirador de po",
-            "ferro de passar", "panela eletrica",
-            "torradeira", "batedeira",
+            "sanduicheira", "microondas", "micro ondas",
+            "aspirador de po", "ferro de passar",
+            "panela eletrica", "torradeira", "batedeira",
             "mixer eletrico", "maquina de costura",
-            "purificador de agua", "umidificador"
+            "purificador de agua", "umidificador",
+            "ar condicionado", "climatizador",
+            "frigobar", "geladeira", "freezer",
+            "lavadora de roupas", "maquina de lavar",
+            "secadora de roupas", "lava loucas",
+            "bebedouro eletrico", "extrator de suco",
+            "espremedor eletrico", "forno eletrico",
+            "cooktop", "fogao eletrico"
+        ],
+
+        "ferramentas": [
+            "furadeira", "parafusadeira",
+            "chave de impacto", "serra eletrica",
+            "serra circular", "serra tico tico",
+            "lixadeira", "esmerilhadeira",
+            "motosserra", "retificadeira",
+            "pistola de cola quente", "ferro de solda",
+            "estacao de solda", "multimetro",
+            "alicate amperimetro", "trena laser",
+            "compressor de ar", "lavadora de alta pressao",
+            "maquina de solda", "ferramenta eletrica",
+            "chave eletrica", "bomba de ar eletrica"
         ],
 
         "utilidades": [
             "barbeador", "maquina de barbear",
+            "maquina de cortar cabelo",
             "aparador de pelos", "aparador de barba",
-            "fone de ouvido", "fone bluetooth",
-            "filtro de linha", "extensao eletrica",
-            "kit limpeza pc", "kit limpeza celular",
-            "kit limpeza teclado", "limpa tela",
-            "limpeza notebook", "limpeza computador",
-            "escova eletrica", "lanterna recarregavel"
+            "cortador de cabelo", "fone de ouvido",
+            "fone bluetooth", "filtro de linha",
+            "extensao eletrica", "kit limpeza pc",
+            "kit limpeza celular", "kit limpeza teclado",
+            "limpa tela", "limpeza notebook",
+            "limpeza computador", "escova eletrica",
+            "lanterna recarregavel", "pilha recarregavel",
+            "bateria recarregavel", "secador de cabelo",
+            "chapinha", "maquina de cortar pelos"
         ]
     }
 
     for categoria, palavras in categorias.items():
-        for palavra in palavras:
-            if palavra in nome:
-                return categoria
+        if any(contem_termo(nome, palavra) for palavra in palavras):
+            return categoria
 
-    # Fones gamer e headsets ficam em acessórios para PC
-    if "fone" in nome and (
-        "gamer" in nome or "pc" in nome
-    ):
-        return "acessorios_pc"
-
-    # Fones comuns ficam em utilidades
-    if "fone" in nome:
-        return "utilidades"
-
-    # Filtro de linha deve ser identificado como utilidade
-    if "filtro de linha" in nome:
+    # Fones comuns e gamer também são permitidos.
+    if contem_termo(nome, "fone") or contem_termo(nome, "earbuds"):
         return "utilidades"
 
     return None
-
-
-def categoria_geral(nome):
-    nome = normalizar(nome)
-
-    categorias = {
-        "beleza": [
-            "creme", "perfume", "progressiva", "shampoo",
-            "maquiagem", "serum", "hidratante", "cabelo"
-        ],
-        "roupas": [
-            "camiseta", "calca", "short", "regata",
-            "blusa", "vestido", "bermuda", "moletom",
-            "jaqueta", "roupa"
-        ],
-        "calcados": [
-            "chinelo", "tenis", "sandalia", "sapato",
-            "bota", "sapatilha"
-        ],
-        "acessorios": [
-            "oculos", "relogio", "bolsa", "meias",
-            "carteira", "bone", "mochila", "colar"
-        ],
-        "cozinha": [
-            "faca", "panela", "coador", "garrafa",
-            "frigideira"
-        ],
-        "casa": [
-            "suporte", "organizador", "limpeza",
-            "escova", "decoracao", "almofada",
-            "luminaria", "tapete"
-        ],
-        "fitness": [
-            "creatina", "halter", "academia",
-            "suplemento", "whey", "proteina"
-        ]
-    }
-
-    for categoria, palavras in categorias.items():
-        for palavra in palavras:
-            if palavra in nome:
-                return categoria
-
-    return "outros"
-
-
-def grupo_produto(produto):
-    nome = produto.get("productName", "")
-
-    prioridade = categoria_prioritaria(nome)
-
-    if prioridade:
-        return prioridade
-
-    return categoria_geral(nome)
 
 
 def palavras_importantes(nome):
@@ -304,8 +314,8 @@ def palavras_importantes(nome):
         "por", "em", "e", "a", "o", "as", "os",
         "kit", "novo", "original", "promocao",
         "oferta", "premium", "unissex", "masculino",
-        "feminino", "adulto", "confortavel",
-        "profissional", "modelo", "cor"
+        "feminino", "adulto", "profissional",
+        "modelo", "cor"
     }
 
     palavras = normalizar(nome).split()
@@ -317,7 +327,10 @@ def palavras_importantes(nome):
 
 
 def produtos_parecidos(produto, selecionadas):
-    grupo = grupo_produto(produto)
+    categoria = categoria_produto(
+        produto.get("productName", "")
+    )
+
     palavras = palavras_importantes(
         produto.get("productName", "")
     )
@@ -326,7 +339,9 @@ def produtos_parecidos(produto, selecionadas):
         return False
 
     for escolhido in selecionadas:
-        if grupo != grupo_produto(escolhido):
+        if categoria != categoria_produto(
+            escolhido.get("productName", "")
+        ):
             continue
 
         palavras_escolhidas = palavras_importantes(
@@ -356,85 +371,49 @@ def selecionar_ofertas(produtos):
 
     selecionadas = []
     ids = set()
-    lojas = {}
-    categorias_prioritarias = {}
-
-    # PRIMEIRA ETAPA:
-    # Seleciona até 50 ofertas das categorias prioritárias.
+    contagem_categorias = {}
 
     for produto in produtos:
-        categoria = categoria_prioritaria(
-            produto.get("productName", "")
-        )
+        nome = produto.get("productName", "")
+        categoria = categoria_produto(nome)
 
+        # Ignora tudo que não pertence às categorias permitidas.
         if not categoria:
             continue
 
         item_id = str(produto.get("itemId"))
-        loja = produto.get("shopName") or "Loja desconhecida"
 
         if item_id in ids:
             continue
 
-        if lojas.get(loja, 0) >= LIMITE_POR_LOJA:
-            continue
-
-        if (
-            categorias_prioritarias.get(categoria, 0)
-            >= LIMITE_POR_CATEGORIA_PRIORITARIA
-        ):
-            continue
-
+        # Evita produtos repetidos ou quase iguais.
         if produtos_parecidos(produto, selecionadas):
             continue
 
         selecionadas.append(produto)
         ids.add(item_id)
 
-        lojas[loja] = lojas.get(loja, 0) + 1
-        categorias_prioritarias[categoria] = (
-            categorias_prioritarias.get(categoria, 0) + 1
+        contagem_categorias[categoria] = (
+            contagem_categorias.get(categoria, 0) + 1
         )
 
-        if len(selecionadas) >= META_PRIORITARIAS:
-            break
-
-    total_prioritarias = len(selecionadas)
-
-    # SEGUNDA ETAPA:
-    # Completa com até 50 produtos de outras categorias.
-
-    for produto in produtos:
-        if len(selecionadas) >= LIMITE_TOTAL:
-            break
-
-        if categoria_prioritaria(
-            produto.get("productName", "")
-        ):
-            continue
-
-        item_id = str(produto.get("itemId"))
-        loja = produto.get("shopName") or "Loja desconhecida"
-
-        if item_id in ids:
-            continue
-
-        if lojas.get(loja, 0) >= LIMITE_POR_LOJA:
-            continue
-
-        if produtos_parecidos(produto, selecionadas):
-            continue
-
-        selecionadas.append(produto)
-        ids.add(item_id)
-        lojas[loja] = lojas.get(loja, 0) + 1
-
     print("--------------------------------")
-    print(f"Produtos prioritários: {total_prioritarias}")
-    print(f"Outros produtos: {len(selecionadas) - total_prioritarias}")
-    print(f"Total selecionado: {len(selecionadas)}")
-    print(f"Categorias prioritárias: {categorias_prioritarias}")
+    print(f"Meta desejada: {META_OFERTAS}")
+    print(f"Ofertas selecionadas: {len(selecionadas)}")
+    print(f"Categorias encontradas: {contagem_categorias}")
     print("--------------------------------")
+
+    if len(selecionadas) < META_OFERTAS:
+        print(
+            f"Foram encontradas {len(selecionadas)} ofertas. "
+            "O bot vai aproveitar todas as aprovadas."
+        )
+    elif len(selecionadas) == META_OFERTAS:
+        print("Meta de 30 ofertas atingida!")
+    else:
+        print(
+            f"Meta superada! {len(selecionadas)} ofertas aprovadas."
+        )
 
     return selecionadas
 
@@ -455,5 +434,5 @@ if __name__ == "__main__":
 
     print(
         f"Concluído! {len(ofertas)} ofertas "
-        f"salvas em ofertas.json."
+        "salvas em ofertas.json."
     )
